@@ -1,334 +1,385 @@
 
-import os
-import sqlite3
-import random
-import logging
 
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+import os
+import asyncio
+import logging
+import secrets
+import asyncpg
+
+from aiohttp import web
+from telegram import (
+    Update, InlineKeyboardButton, InlineKeyboardMarkup
+)
 from telegram.ext import (
-    Application, CommandHandler, CallbackQueryHandler,
-    ContextTypes
+    Application, CommandHandler, CallbackQueryHandler, ContextTypes
 )
 
 logging.basicConfig(level=logging.INFO)
+log = logging.getLogger(__name__)
 
 TOKEN = os.environ["BOT_TOKEN"]
 ADMIN_ID = int(os.environ["ADMIN_ID"])
 CHANNEL_ID = int(os.environ["CHANNEL_ID"])
 CHANNEL_URL = os.environ["CHANNEL_URL"]
+DATABASE_URL = os.environ["DATABASE_URL"]
+PUBLIC_URL = os.environ["RENDER_EXTERNAL_URL"].rstrip("/")
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET") or secrets.token_urlsafe(32)
 
-DB = "referral.db"
+bot_app = Application.builder().token(TOKEN).build()
+db = None
 
 
-def db():
-    return sqlite3.connect(DB)
+async def init_db():
+    global db
+    db = await asyncpg.create_pool(DATABASE_URL, ssl="require")
 
-
-def init_db():
-    with db() as c:
-        c.execute("""
+    async with db.acquire() as c:
+        await c.execute("""
         CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY,
+            user_id BIGINT PRIMARY KEY,
             username TEXT,
-            balance INTEGER DEFAULT 0,
-            referrer INTEGER,
-            active INTEGER DEFAULT 0,
-            captcha_answer INTEGER,
-            captcha_ok INTEGER DEFAULT 0
-        )
+            balance INTEGER NOT NULL DEFAULT 0,
+            invited_by BIGINT,
+            subscribed BOOLEAN NOT NULL DEFAULT FALSE,
+            rewarded BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMPTZ DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS withdrawals (
+            id BIGSERIAL PRIMARY KEY,
+            user_id BIGINT NOT NULL,
+            amount INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TIMESTAMPTZ DEFAULT NOW()
+        );
         """)
-        c.execute("""
-        CREATE TABLE IF NOT EXISTS payouts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER,
-            amount INTEGER,
-            status TEXT DEFAULT 'pending'
+
+
+async def is_subscribed(user_id):
+    try:
+        member = await bot_app.bot.get_chat_member(
+            CHANNEL_ID, user_id
         )
-        """)
+        return member.status in ("member", "administrator", "creator")
+    except Exception:
+        log.exception("Membership check failed")
+        return False
 
 
-def keyboard(rows):
-    return InlineKeyboardMarkup(rows)
-
-
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def home(update, context):
     user = update.effective_user
-    referrer = None
+    if not user or user.is_bot:
+        return
 
-    if context.args:
+    args = context.args
+    inviter = None
+
+    if args and args[0].startswith("ref_"):
         try:
-            candidate = int(context.args[0])
+            candidate = int(args[0][4:])
             if candidate != user.id:
-                referrer = candidate
+                inviter = candidate
         except ValueError:
             pass
 
-    with db() as c:
-        existing = c.execute(
-            "SELECT id FROM users WHERE id=?", (user.id,)
-        ).fetchone()
+    async with db.acquire() as c:
+        await c.execute("""
+            INSERT INTO users(user_id, username, invited_by)
+            VALUES($1, $2, $3)
+            ON CONFLICT(user_id) DO NOTHING
+        """, user.id, user.username, inviter)
 
-        if not existing:
-            c.execute(
-                "INSERT INTO users (id, username, referrer) VALUES (?, ?, ?)",
-                (user.id, user.username, referrer)
+        await c.execute(
+            "UPDATE users SET username=$1 WHERE user_id=$2",
+            user.username, user.id
+        )
+
+    await show_menu(update, context)
+
+
+async def show_menu(update, context):
+    user = update.effective_user
+
+    if not await is_subscribed(user.id):
+        keyboard = [
+            [InlineKeyboardButton("Подписаться на канал", url=CHANNEL_URL)],
+            [InlineKeyboardButton("Проверить подписку", callback_data="check")]
+        ]
+        markup = InlineKeyboardMarkup(keyboard)
+        message = (
+            "⭐ STAR REFERRAL\n\n"
+            "Для участия подпишись на наш канал.\n"
+            "После подписки нажми «Проверить подписку»."
+        )
+
+        if update.callback_query:
+            await update.callback_query.edit_message_text(
+                message, reply_markup=markup
             )
+        else:
+            await update.message.reply_text(
+                message, reply_markup=markup
+            )
+        return
 
-        a, b = random.randint(2, 9), random.randint(2, 9)
-        answer = a + b
-        c.execute(
-            "UPDATE users SET captcha_answer=?, captcha_ok=0 WHERE id=?",
-            (answer, user.id)
+    async with db.acquire() as c:
+        async with c.transaction():
+            row = await c.fetchrow("""
+                SELECT invited_by, rewarded
+                FROM users WHERE user_id=$1
+                FOR UPDATE
+            """, user.id)
+
+            if row and not row["rewarded"]:
+                inviter = row["invited_by"]
+
+                if inviter and inviter != user.id:
+                    await c.execute("""
+                        UPDATE users SET balance=balance+3
+                        WHERE user_id=$1
+                    """, inviter)
+
+                await c.execute("""
+                    UPDATE users
+                    SET rewarded=TRUE, subscribed=TRUE
+                    WHERE user_id=$1
+                """, user.id)
+
+    async with db.acquire() as c:
+        row = await c.fetchrow(
+            "SELECT balance FROM users WHERE user_id=$1",
+            user.id
+        )
+        count = await c.fetchval(
+            "SELECT COUNT(*) FROM users WHERE invited_by=$1 AND rewarded=TRUE",
+            user.id
         )
 
-    buttons = [
-        InlineKeyboardButton(str(x), callback_data=f"captcha:{x}")
-        for x in random.sample(
-            list(set([answer, answer + 1, answer - 1, answer + 2])),
-            4
-        )
+    username = (await bot_app.bot.get_me()).username
+    link = f"https://t.me/{username}?start=ref_{user.id}"
+
+    keyboard = [
+        [InlineKeyboardButton("👥 Пригласить друзей", callback_data="invite")],
+        [InlineKeyboardButton("💰 Вывести звёзды", callback_data="withdraw")],
+        [InlineKeyboardButton("🔄 Обновить", callback_data="refresh")]
     ]
 
-    await update.message.reply_text(
-        f"⭐ STAR REFERRAL\n\n"
-        f"Приглашай друзей и получай по 3 ⭐ "
-        f"за каждого подтверждённого участника.\n\n"
-        f"Реши пример для проверки:\n{a} + {b} = ?",
-        reply_markup=keyboard([buttons[:2], buttons[2:]])
-    )
-
-
-async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    await q.answer()
-    user_id = q.from_user.id
-    data = q.data
-
-    if data.startswith("captcha:"):
-        answer = int(data.split(":")[1])
-
-        with db() as c:
-            row = c.execute(
-                "SELECT captcha_answer FROM users WHERE id=?",
-                (user_id,)
-            ).fetchone()
-
-            if not row or answer != row[0]:
-                await q.edit_message_text(
-                    "❌ Неверный ответ. Напиши /start и попробуй снова."
-                )
-                return
-
-            c.execute(
-                "UPDATE users SET captcha_ok=1 WHERE id=?", (user_id,)
-            )
-
-        await q.edit_message_text(
-            "✅ Проверка пройдена!\n\n"
-            "Теперь подпишись на наш канал и нажми «Проверить подписку».",
-            reply_markup=keyboard([
-                [InlineKeyboardButton("📢 Подписаться", url=CHANNEL_URL)],
-                [InlineKeyboardButton("🔍 Проверить подписку", callback_data="verify")]
-            ])
-        )
-        return
-
-    if data == "verify":
-        with db() as c:
-            row = c.execute(
-                "SELECT referrer, active, captcha_ok FROM users WHERE id=?",
-                (user_id,)
-            ).fetchone()
-
-        if not row or not row[2]:
-            await q.edit_message_text("Сначала пройди проверку через /start.")
-            return
-
-        try:
-            member = await context.bot.get_chat_member(CHANNEL_ID, user_id)
-            subscribed = member.status in ("member", "administrator", "creator")
-        except Exception:
-            logging.exception("Subscription check failed")
-            await q.edit_message_text(
-                "Не удалось проверить подписку. Попробуй позже."
-            )
-            return
-
-        if not subscribed:
-            await q.edit_message_text(
-                "❌ Ты ещё не подписан на канал.",
-                reply_markup=keyboard([
-                    [InlineKeyboardButton("📢 Подписаться", url=CHANNEL_URL)],
-                    [InlineKeyboardButton("🔍 Проверить снова", callback_data="verify")]
-                ])
-            )
-            return
-
-        if not row[1]:
-            with db() as c:
-                c.execute(
-                    "UPDATE users SET active=1 WHERE id=?", (user_id,)
-                )
-                if row[0]:
-                    c.execute(
-                        "UPDATE users SET balance=balance+3 WHERE id=?",
-                        (row[0],)
-                    )
-
-        await q.edit_message_text(
-            "✅ Подписка подтверждена!\n\n"
-            "Добро пожаловать в STAR REFERRAL ⭐\n"
-            "Используй меню бота."
-        )
-        return
-
-    if data.startswith("approve:") or data.startswith("reject:"):
-        if user_id != ADMIN_ID:
-            return
-
-        action, payout_id = data.split(":")
-        payout_id = int(payout_id)
-
-        with db() as c:
-            payout = c.execute(
-                "SELECT user_id, amount, status FROM payouts WHERE id=?",
-                (payout_id,)
-            ).fetchone()
-
-            if not payout or payout[2] != "pending":
-                await q.edit_message_text("Заявка уже обработана.")
-                return
-
-            target, amount, _ = payout
-
-            if action == "approve":
-                c.execute(
-                    "UPDATE payouts SET status='approved' WHERE id=?",
-                    (payout_id,)
-                )
-                result = "Одобрена. Не забудь вручную отправить награду."
-            else:
-                c.execute(
-                    "UPDATE payouts SET status='rejected' WHERE id=?",
-                    (payout_id,)
-                )
-                c.execute(
-                    "UPDATE users SET balance=balance+? WHERE id=?",
-                    (amount, target)
-                )
-                result = "Отклонена. Баланс возвращён."
-
-        await q.edit_message_text(
-            f"Заявка #{payout_id}: {result}"
-        )
-        return
-
-
-async def profile(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    uid = update.effective_user.id
-
-    with db() as c:
-        row = c.execute(
-            "SELECT balance, active FROM users WHERE id=?", (uid,)
-        ).fetchone()
-        refs = c.execute(
-            "SELECT COUNT(*) FROM users WHERE referrer=? AND active=1",
-            (uid,)
-        ).fetchone()[0]
-
-    if not row or not row[1]:
-        await update.message.reply_text("Сначала пройди регистрацию через /start.")
-        return
-
-    await update.message.reply_text(
-        f"⭐ ТВОЙ ПРОФИЛЬ\n\n"
-        f"Баланс: {row[0]} ⭐\n"
-        f"Приглашено друзей: {refs}\n"
-        f"Награда: 3 ⭐ за друга"
-    )
-
-
-async def invite(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    uid = update.effective_user.id
-    me = await context.bot.get_me()
-    link = f"https://t.me/{me.username}?start={uid}"
-
-    await update.message.reply_text(
-        f"🔗 Твоя ссылка:\n{link}\n\n"
-        f"Приглашай друзей и получай по 3 ⭐!"
-    )
-
-
-async def withdraw(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    uid = update.effective_user.id
-
-    with db() as c:
-        row = c.execute(
-            "SELECT balance, active FROM users WHERE id=?", (uid,)
-        ).fetchone()
-
-        if not row or not row[1]:
-            await update.message.reply_text("Сначала пройди /start.")
-            return
-
-        amount = row[0]
-
-        if amount < 15:
-            await update.message.reply_text(
-                f"Минимальный вывод — 15 ⭐.\nТвой баланс: {amount} ⭐"
-            )
-            return
-
-        c.execute(
-            "UPDATE users SET balance=balance-? WHERE id=?",
-            (amount, uid)
-        )
-        cur = c.execute(
-            "INSERT INTO payouts (user_id, amount) VALUES (?, ?)",
-            (uid, amount)
-        )
-        payout_id = cur.lastrowid
-
-    await update.message.reply_text(
-        f"✅ Заявка #{payout_id} создана.\n"
-        f"Сумма: {amount} ⭐\nОжидай ручной проверки."
-    )
-
-    await context.bot.send_message(
-        ADMIN_ID,
-        f"💸 НОВАЯ ЗАЯВКА #{payout_id}\n"
-        f"Пользователь: {uid}\nСумма: {amount} ⭐",
-        reply_markup=keyboard([[
-            InlineKeyboardButton("✅ Одобрить", callback_data=f"approve:{payout_id}"),
-            InlineKeyboardButton("❌ Отклонить", callback_data=f"reject:{payout_id}")
-        ]])
-    )
-
-
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
+    text = (
         "⭐ STAR REFERRAL\n\n"
-        "/start — регистрация\n"
-        "/profile — баланс и статистика\n"
-        "/invite — реферальная ссылка\n"
-        "/withdraw — заявка на вывод\n"
-        "/help — помощь"
+        f"💰 Баланс: {row['balance']} ⭐\n"
+        f"👥 Приглашено: {count}\n"
+        "🎁 Награда: 3 ⭐ за подтверждённого друга\n\n"
+        "Приглашай друзей и получай награды!"
+    )
+
+    markup = InlineKeyboardMarkup(keyboard)
+
+    if update.callback_query:
+        await update.callback_query.edit_message_text(
+            text, reply_markup=markup
+        )
+    else:
+        await update.message.reply_text(text, reply_markup=markup)
+
+
+async def buttons(update, context):
+    query = update.callback_query
+    await query.answer()
+    user_id = query.from_user.id
+    action = query.data
+
+    if action in ("check", "refresh"):
+        await show_menu(update, context)
+        return
+
+    if action == "invite":
+        username = (await bot_app.bot.get_me()).username
+        link = f"https://t.me/{username}?start=ref_{user_id}"
+        await query.message.reply_text(
+            f"Твоя реферальная ссылка:\n{link}\n\n"
+            "За каждого подтверждённого друга начисляется 3 ⭐."
+        )
+        return
+
+    if action == "withdraw":
+        async with db.acquire() as c:
+            row = await c.fetchrow(
+                "SELECT balance FROM users WHERE user_id=$1",
+                user_id
+            )
+
+        if not row or row["balance"] < 15:
+            await query.message.reply_text(
+                "Минимальная сумма вывода — 15 ⭐."
+            )
+            return
+
+        async with db.acquire() as c:
+            async with c.transaction():
+                row = await c.fetchrow("""
+                    UPDATE users SET balance=balance-15
+                    WHERE user_id=$1 AND balance>=15
+                    RETURNING balance
+                """, user_id)
+
+                if not row:
+                    await query.message.reply_text("Недостаточно звёзд.")
+                    return
+
+                req_id = await c.fetchval("""
+                    INSERT INTO withdrawals(user_id, amount)
+                    VALUES($1, 15) RETURNING id
+                """, user_id)
+
+        await query.message.reply_text(
+            f"Заявка №{req_id} на 15 ⭐ принята.\n"
+            "Ожидай ручной проверки администратором."
+        )
+
+        keyboard = [[
+            InlineKeyboardButton(
+                "✅ Отметить выплаченным",
+                callback_data=f"paid_{req_id}"
+            ),
+            InlineKeyboardButton(
+                "❌ Отклонить",
+                callback_data=f"reject_{req_id}"
+            )
+        ]]
+
+        await bot_app.bot.send_message(
+            ADMIN_ID,
+            f"Новая заявка №{req_id}\n"
+            f"Пользователь: {user_id}\nСумма: 15 ⭐",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+        return
+
+    if action.startswith(("paid_", "reject_")):
+        if user_id != ADMIN_ID:
+            await query.answer("Нет доступа", show_alert=True)
+            return
+
+        status = "paid" if action.startswith("paid_") else "rejected"
+        req_id = int(action.split("_")[1])
+
+        async with db.acquire() as c:
+            async with c.transaction():
+                req = await c.fetchrow("""
+                    SELECT * FROM withdrawals
+                    WHERE id=$1 AND status='pending'
+                    FOR UPDATE
+                """, req_id)
+
+                if not req:
+                    await query.message.reply_text(
+                        "Заявка уже обработана."
+                    )
+                    return
+
+                await c.execute("""
+                    UPDATE withdrawals SET status=$1 WHERE id=$2
+                """, status, req_id)
+
+                if status == "rejected":
+                    await c.execute("""
+                        UPDATE users SET balance=balance+$1
+                        WHERE user_id=$2
+                    """, req["amount"], req["user_id"])
+
+        if status == "paid":
+            await bot_app.bot.send_message(
+                req["user_id"],
+                "Твоя заявка отмечена администратором как выплаченная."
+            )
+        else:
+            await bot_app.bot.send_message(
+                req["user_id"],
+                "Заявка отклонена. Звёзды возвращены на баланс."
+            )
+
+        await query.message.reply_text(
+            f"Заявка №{req_id}: {status}"
+        )
+
+
+async def admin(update, context):
+    if update.effective_user.id != ADMIN_ID:
+        return
+
+    async with db.acquire() as c:
+        users = await c.fetchval("SELECT COUNT(*) FROM users")
+        pending = await c.fetchval(
+            "SELECT COUNT(*) FROM withdrawals WHERE status='pending'"
+        )
+        balance = await c.fetchval(
+            "SELECT COALESCE(SUM(balance),0) FROM users"
+        )
+
+    await update.message.reply_text(
+        "⭐ STAR REFERRAL — ADMIN\n\n"
+        f"Пользователей: {users}\n"
+        f"Ожидают выплаты: {pending}\n"
+        f"Общий баланс: {balance} ⭐"
     )
 
 
-def main():
-    init_db()
-    app = Application.builder().token(TOKEN).build()
+async def webhook(request):
+    if request.headers.get("X-Telegram-Bot-Api-Secret-Token") != WEBHOOK_SECRET:
+        raise web.HTTPForbidden()
 
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("profile", profile))
-    app.add_handler(CommandHandler("invite", invite))
-    app.add_handler(CommandHandler("withdraw", withdraw))
-    app.add_handler(CommandHandler("help", help_command))
-    app.add_handler(CallbackQueryHandler(callback))
+    try:
+        data = await request.json()
+        update = Update.de_json(data, bot_app.bot)
+        await bot_app.update_queue.put(update)
+    except Exception:
+        log.exception("Webhook update error")
+        raise web.HTTPBadRequest()
 
-    app.run_polling()
+    return web.Response(text="OK")
+
+
+async def health(request):
+    return web.Response(text="STAR REFERRAL OK")
+
+
+async def main():
+    await init_db()
+
+    bot_app.add_handler(CommandHandler("start", home))
+    bot_app.add_handler(CommandHandler("admin", admin))
+    bot_app.add_handler(CallbackQueryHandler(buttons))
+
+    await bot_app.initialize()
+    await bot_app.start()
+
+    app = web.Application()
+    app.router.add_get("/", health)
+    app.router.add_post("/telegram-webhook", webhook)
+
+    runner = web.AppRunner(app)
+    await runner.setup()
+
+    port = int(os.environ.get("PORT", "10000"))
+    site = web.TCPSite(runner, "0.0.0.0", port)
+    await site.start()
+
+    await bot_app.bot.set_webhook(
+        url=f"{PUBLIC_URL}/telegram-webhook",
+        secret_token=WEBHOOK_SECRET
+    )
+
+    log.info("STAR REFERRAL started")
+
+    try:
+        await asyncio.Event().wait()
+    finally:
+        await bot_app.bot.delete_webhook()
+        await runner.cleanup()
+        await bot_app.stop()
+        await bot_app.shutdown()
+        await db.close()
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

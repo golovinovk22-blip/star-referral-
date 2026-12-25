@@ -57,7 +57,7 @@ db = None
 # БАЗА ДАННЫХ
 # =========================
 
-async def async def init_db():
+async def init_db():
     global db
 
     log.info("Connecting to database...")

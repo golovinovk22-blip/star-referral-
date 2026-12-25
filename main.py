@@ -517,6 +517,7 @@ async def buttons(update, context):
 # ADMIN COMMANDS
 # =========================
 
+
 async def admin(update, context):
     if update.effective_user.id != ADMIN_ID:
         return
@@ -544,13 +545,24 @@ async def admin(update, context):
               AND invited_by IS NOT NULL
         """)
 
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "💸 Заявки на вывод",
+                callback_data="admin_withdrawals"
+            )
+        ]
+    ])
+
     await update.message.reply_text(
         "⭐ STAR REFERRAL — ADMIN\n\n"
         f"👤 Пользователей: {users}\n"
         f"👥 Подтверждённых рефералов: {referrals}\n"
         f"📥 Заявок ожидают: {pending}\n"
-        f"💰 Общий баланс: {balance} ⭐"
+        f"💰 Общий баланс: {balance} ⭐",
+        reply_markup=keyboard
     )
+
 
 
 async def addstars(update, context):

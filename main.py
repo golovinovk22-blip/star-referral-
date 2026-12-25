@@ -8,6 +8,11 @@ import os
 import asyncio
 import logging
 import secrets
+import hashlib
+import hmac
+import json
+import time
+from urllib.parse import parse_qsl
 import asyncpg
 
 from aiohttp import web
@@ -425,7 +430,89 @@ async def api_me(request):
     return web.json_response(result, headers=headers)
 
 
-async def webhook(request):
+async def webhook(request): def verify_telegram_data(init_data):
+    if not init_data:
+        return None
+
+    values = dict(parse_qsl(init_data, keep_blank_values=True))
+    received_hash = values.pop("hash", None)
+
+    if not received_hash:
+        return None
+
+    data_check_string = "\n".join(
+        f"{key}={value}" for key, value in sorted(values.items())
+    )
+
+    secret_key = hmac.new(
+        b"WebAppData",
+        TOKEN.encode(),
+        hashlib.sha256
+    ).digest()
+
+    calculated_hash = hmac.new(
+        secret_key,
+        data_check_string.encode(),
+        hashlib.sha256
+    ).hexdigest()
+
+    if not hmac.compare_digest(calculated_hash, received_hash):
+        return None
+
+    try:
+        if time.time() - int(values["auth_date"]) > 86400:
+            return None
+
+        user = json.loads(values["user"])
+        if user.get("is_bot") or not user.get("id"):
+            return None
+
+        return user
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+async def api_me(request):
+    headers = {
+        "Access-Control-Allow-Origin":
+            "https://golovinovk22-blip.github.io",
+        "Content-Type": "application/json"
+    }
+
+    user = verify_telegram_data(
+        request.headers.get("X-Telegram-Init-Data", "")
+    )
+
+    if not user:
+        return web.json_response(
+            {"error": "Unauthorized"},
+            status=401,
+            headers=headers
+        )
+
+    user_id = int(user["id"])
+
+    async with db.acquire() as c:
+        row = await c.fetchrow("""
+            SELECT balance,
+            (SELECT COUNT(*) FROM users
+             WHERE invited_by=$1 AND rewarded=TRUE) AS friends
+            FROM users WHERE user_id=$1
+        """, user_id)
+
+    if not row:
+        return web.json_response(
+            {"error": "User not found"},
+            status=404,
+            headers=headers
+        )
+
+    return web.json_response({
+        "balance": row["balance"],
+        "friends": row["friends"],
+        "earned": row["friends"] * 3,
+        "username": user.get("username") or user.get("first_name")
+    }, headers=headers)
     if request.headers.get("X-Telegram-Bot-Api-Secret-Token") != WEBHOOK_SECRET:
         raise web.HTTPForbidden()
 
@@ -454,7 +541,7 @@ async def main():
     await bot_app.initialize()
     await bot_app.start()
 
-    app = web.Application()
+    app = web.Application() app.router.add_get("/api/me", api_me)
     app.router.add_get("/", health)
 app.router.add_get("/api/me", api_me)
 app.router.add_route("OPTIONS", "/api/me", api_me)

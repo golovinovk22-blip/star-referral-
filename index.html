@@ -1,0 +1,136 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>STAR REFERRAL</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;padding:20px 16px 100px;
+ background:radial-gradient(circle at 50% 0%,#30205b,#111124 48%,#090a16);
+ color:white;font-family:-apple-system,BlinkMacSystemFont,Arial;
+ min-height:100vh
+}
+.header{display:flex;align-items:center;justify-content:space-between;margin:8px 0 25px}
+.logo{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:1px}
+.gem{background:linear-gradient(135deg,#a77aff,#6336d6);padding:12px;border-radius:15px;font-size:23px}
+.muted{color:#aaa4c4;font-size:12px}
+.card{
+ background:linear-gradient(135deg,#292044,#17162c);
+ border:1px solid #55417a;border-radius:23px;padding:22px;margin-bottom:16px;
+ box-shadow:0 12px 35px #0005
+}
+.balance{font-size:43px;font-weight:800;margin:12px 0;color:#d4bdff}
+button{
+ border:0;border-radius:15px;padding:16px;width:100%;
+ background:linear-gradient(100deg,#a276ff,#7042df);
+ color:white;font-weight:800;font-size:15px;cursor:pointer
+}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stat{background:#1b1930;border:1px solid #30284a;border-radius:18px;padding:18px}
+.stat strong{display:block;font-size:25px;margin:9px 0;color:#d2baff}
+.section{display:none}
+.section.active{display:block}
+.nav{
+ position:fixed;bottom:0;left:0;right:0;
+ background:#111020ed;border-top:1px solid #33294d;
+ display:flex;justify-content:space-around;padding:13px 5px 25px;
+ backdrop-filter:blur(15px)
+}
+.nav button{width:auto;background:none;padding:7px;color:#aaa4c4;font-size:12px}
+.nav button.active{color:#c6a5ff}
+h3{margin-top:0}
+</style>
+</head>
+<body>
+<header class="header">
+ <div class="logo">
+  <div class="gem">💎</div>
+  <div>STAR REFERRAL<div class="muted">INVITE • EARN • REPEAT</div></div>
+ </div>
+ <div>⭐</div>
+</header>
+
+<div id="home" class="section active">
+ <div class="card">
+  <div class="muted">ТВОЙ БАЛАНС</div>
+  <div class="balance" id="balance">0 ⭐</div>
+  <div class="muted">Внутренние бонусные звёзды</div>
+  <br>
+  <button onclick="shareInvite()">Пригласить друзей</button>
+ </div>
+ <div class="stats">
+  <div class="stat"><div class="muted">ДРУЗЬЯ</div><strong id="friends">0</strong><div class="muted">Приглашено</div></div>
+  <div class="stat"><div class="muted">ЗАРАБОТАНО</div><strong id="earned">0 ⭐</strong><div class="muted">Всего</div></div>
+ </div>
+ <div class="card" style="margin-top:16px">
+  <h3>🚀 Твоя реферальная программа</h3>
+  <div class="muted">Получай +3 ⭐ за каждого приглашённого друга после выполнения условий.</div>
+ </div>
+</div>
+
+<div id="friendsPage" class="section">
+ <div class="card">
+  <h3>👥 Мои друзья</h3>
+  <p class="muted">Приглашай друзей и получай бонусы.</p>
+  <button onclick="shareInvite()">Поделиться ссылкой</button>
+ </div>
+</div>
+
+<div id="wallet" class="section">
+ <div class="card">
+  <h3>💳 Вывод средств</h3>
+  <div class="muted">Минимальная заявка — 15 ⭐</div>
+  <br>
+  <button onclick="alert('Подключим создание заявки на следующем этапе')">Создать заявку</button>
+ </div>
+</div>
+
+<div id="profile" class="section">
+ <div class="card">
+  <h3>👤 Профиль</h3>
+  <p class="muted" id="username">Пользователь Telegram</p>
+  <p class="muted" id="userId"></p>
+ </div>
+</div>
+
+<nav class="nav">
+ <button class="active" onclick="showPage('home',this)">⌂ Главная</button>
+ <button onclick="showPage('friendsPage',this)">♧ Друзья</button>
+ <button onclick="showPage('wallet',this)">◇ Вывод</button>
+ <button onclick="showPage('profile',this)">◉ Профиль</button>
+</nav>
+
+<script>
+const tg=window.Telegram.WebApp;
+tg.ready();
+tg.expand();
+
+const user=tg.initDataUnsafe?.user;
+if(user){
+ document.getElementById('username').textContent=user.first_name||'Пользователь';
+ document.getElementById('userId').textContent='ID: '+user.id;
+}
+
+function showPage(id,btn){
+ document.querySelectorAll('.section').forEach(x=>x.classList.remove('active'));
+ document.getElementById(id).classList.add('active');
+ document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('active'));
+ btn.classList.add('active');
+}
+
+function shareInvite(){
+ const link='https://t.me/Sv123Starsbot';
+ const text='Присоединяйся к STAR REFERRAL и зарабатывай бонусы!';
+ if(tg.openTelegramLink){
+  tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent(text));
+ }else{
+  alert('Открой приложение через Telegram');
+ }
+}
+</script>
+</body>
+</html>

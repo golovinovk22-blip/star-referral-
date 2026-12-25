@@ -570,6 +570,21 @@ async def admin(update, context):
     if update.effective_user.id != ADMIN_ID:
         return
 
+    keyboard = [
+        [InlineKeyboardButton("📊 Статистика", callback_data="admin_stats")],
+        [InlineKeyboardButton("👥 Пользователи", callback_data="admin_users")],
+        [InlineKeyboardButton("⭐ Начислить звёзды", callback_data="admin_add")],
+        [InlineKeyboardButton("💸 Заявки на вывод", callback_data="admin_withdrawals")]
+    ]
+
+    await update.message.reply_text(
+        "⭐ STAR REFERRAL — ADMIN\n\nВыбери действие:",
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+    if update.effective_user.id != ADMIN_ID:
+        return
+
     await update.message.reply_text(
         "⭐ STAR REFERRAL — ADMIN\n\n"
         "Панель администратора открыта."

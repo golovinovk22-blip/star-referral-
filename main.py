@@ -969,7 +969,62 @@ async def history_command(update, context):
         target_id,
     )
 
+# =====================================================
+# TASKS
+# =====================================================
 
+INSTAGRAM_URL = "https://www.instagram.com/kirill__sv123/"
+TIKTOK_URL = "https://www.tiktok.com/@kirill_sviridov_123"
+
+async def show_tasks(query):
+
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "📸 Подписаться на Instagram",
+                url=INSTAGRAM_URL,
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "✅ Проверить Instagram",
+                callback_data="task_instagram",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "🎵 Подписаться на TikTok",
+                url=TIKTOK_URL,
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "✅ Проверить TikTok",
+                callback_data="task_tiktok",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "🎁 Забрать ежедневный бонус",
+                callback_data="task_daily",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "⬅️ Главное меню",
+                callback_data="refresh",
+            )
+        ],
+    ])
+
+    await query.message.reply_text(
+        "🎯 ЗАДАНИЯ STAR REFERRAL\n\n"
+        "📸 Instagram — 5 ⭐\n"
+        "🎵 TikTok — 5 ⭐\n"
+        "🎁 Ежедневный вход — 2 ⭐\n\n"
+        "Выполняй задания и получай награды!",
+        reply_markup=keyboard,
+    )
 # =====================================================
 # BOT BUTTONS
 # =====================================================

@@ -564,13 +564,11 @@ def verify_telegram_data(init_data):
 async def api_me(request):
 
     headers = {
-      headers = {
-    "Access-Control-Allow-Origin": FRONTEND_URL,
-    "Access-Control-Allow-Headers":
-        "Content-Type, X-Telegram-Init-Data",
-    "Access-Control-Allow-Methods": "GET, OPTIONS",
-    "Vary": "Origin"
-}
+        "Access-Control-Allow-Origin": FRONTEND_URL,
+        "Access-Control-Allow-Headers":
+            "Content-Type, X-Telegram-Init-Data",
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Vary": "Origin"
     }
 
     # CORS PREFLIGHT

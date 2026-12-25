@@ -111,6 +111,52 @@ tg.expand();
 
 const user=tg.initDataUnsafe?.user;
 if(user){
+ 
+async function loadAccount() {
+  const initData = tg.initData || "";
+
+  if (!initData) {
+    alert("Открой приложение через Telegram");
+    return;
+  }
+
+  try {
+    const response = await fetch(
+      "https://star-referral.onrender.com/api/me",
+      {
+        headers: {
+          "X-Telegram-Init-Data": initData
+        }
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Ошибка загрузки");
+    }
+
+    document.getElementById("balance").textContent =
+      data.balance + " ⭐";
+
+    document.getElementById("friends").textContent =
+      data.friends;
+
+    document.getElementById("earned").textContent =
+      data.earned + " ⭐";
+
+    if (data.username) {
+      document.getElementById("username").textContent =
+        data.username;
+    }
+  } catch (error) {
+    console.error(error);
+    alert("Не удалось загрузить данные. Попробуй позже.");
+  }
+}
+
+loadAccount();
+
  document.getElementById('username').textContent=user.first_name||'Пользователь';
  document.getElementById('userId').textContent='ID: '+user.id;
 }

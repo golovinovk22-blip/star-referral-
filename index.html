@@ -1,9 +1,258 @@
-<div class="card">
-  <div class="muted">Приглашённые друзья</div>
-  <div class="big" id="friends">0</div>
-</div>
 
-<div class="card">
-  <div class="muted">Всего заработано</div>
-  <div class="big" id="earned">0 ⭐</div>
-</div>
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>STAR REFERRAL</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #080d0b;
+      color: white;
+      font-family: Arial, sans-serif;
+    }
+    .header {
+      text-align: center;
+      padding: 20px 0;
+    }
+    .header h1 {
+      color: #35e58b;
+      font-size: 27px;
+      margin-bottom: 5px;
+    }
+    .muted { color: #9ba9a1; font-size: 14px; }
+    .card {
+      background: #121d17;
+      border: 1px solid #263d30;
+      border-radius: 17px;
+      padding: 20px;
+      margin-bottom: 15px;
+    }
+    .big {
+      color: #35e58b;
+      font-size: 30px;
+      font-weight: bold;
+      margin-top: 10px;
+    }
+    .section { display: none; }
+    .section.active { display: block; }
+    button {
+      width: 100%;
+      padding: 15px;
+      border: 0;
+      border-radius: 12px;
+      background: #27d982;
+      color: #07130c;
+      font-size: 16px;
+      font-weight: bold;
+      margin-top: 10px;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; }
+    .nav {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin: 20px 0;
+    }
+    .nav button {
+      background: #17251d;
+      color: white;
+      font-size: 13px;
+      padding: 13px 5px;
+      margin: 0;
+    }
+    .nav button.active {
+      background: #27d982;
+      color: #07130c;
+    }
+    #withdrawStatus {
+      font-size: 13px;
+      line-height: 1.5;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <h1>⭐ STAR REFERRAL</h1>
+    <div class="muted">Твоя бонусная система</div>
+  </div>
+
+  <div class="card">
+    <div class="muted">Пользователь</div>
+    <h3 id="username">Загрузка...</h3>
+    <div class="muted" id="userId"></div>
+  </div>
+
+  <div class="nav">
+    <button class="active" onclick="showPage('home', this)">Главная</button>
+    <button onclick="showPage('friendsPage', this)">Друзья</button>
+    <button onclick="showPage('wallet', this)">Кошелёк</button>
+  </div>
+
+  <div id="home" class="section active">
+    <div class="card">
+      <div class="muted">Твой баланс</div>
+      <div class="big" id="balance">0 ⭐</div>
+    </div>
+
+    <div class="card">
+      <div class="muted">Приглашённые друзья</div>
+      <div class="big" id="friends">0</div>
+    </div>
+
+    <div class="card">
+      <div class="muted">Всего заработано</div>
+      <div class="big" id="earned">0 ⭐</div>
+    </div>
+  </div>
+
+  <div id="friendsPage" class="section">
+    <div class="card">
+      <h3>👥 Приглашай друзей</h3>
+      <p class="muted">Получай 3 ⭐ за каждого подтверждённого реферала.</p>
+      <button onclick="shareInvite()">Пригласить друзей</button>
+    </div>
+  </div>
+
+  <div id="wallet" class="section">
+    <div class="card">
+      <h3>💳 Вывод средств</h3>
+      <div class="muted">Минимальная заявка — 15 ⭐</div>
+      <button id="withdrawButton" onclick="createWithdrawRequest()">
+        💸 Создать заявку
+      </button>
+      <p id="withdrawStatus"></p>
+    </div>
+  </div>
+
+<script>
+const tg = window.Telegram.WebApp;
+tg.ready();
+tg.expand();
+
+const user = tg.initDataUnsafe?.user;
+
+async function loadAccount() {
+  const initData = tg.initData || "";
+
+  if (!initData) {
+    alert("Открой приложение через Telegram");
+    return;
+  }
+
+  try {
+    const response = await fetch(
+      "https://star-referral.onrender.com/api/me",
+      {
+        headers: {
+          "X-Telegram-Init-Data": initData
+        }
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Ошибка загрузки");
+    }
+
+    document.getElementById("balance").textContent = data.balance + " ⭐";
+    document.getElementById("friends").textContent = data.friends;
+    document.getElementById("earned").textContent = data.earned + " ⭐";
+    document.getElementById("username").textContent =
+      data.username || "Пользователь";
+  } catch (error) {
+    console.error(error);
+    alert("Не удалось загрузить данные: " + error.message);
+  }
+}
+
+async function createWithdrawRequest() {
+  const button = document.getElementById("withdrawButton");
+  const status = document.getElementById("withdrawStatus");
+  const initData = tg.initData || "";
+
+  if (!initData) {
+    status.textContent = "Открой приложение через Telegram.";
+    return;
+  }
+
+  button.disabled = true;
+  status.textContent = "Создаём заявку...";
+
+  try {
+    const response = await fetch(
+      "https://star-referral.onrender.com/api/withdraw",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Telegram-Init-Data": initData
+        },
+        body: JSON.stringify({})
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Ошибка создания заявки");
+    }
+
+    status.textContent =
+      "✅ Заявка №" + data.request_id +
+      " на " + data.amount +
+      " ⭐ принята. Ожидай проверки администратора.";
+
+    document.getElementById("balance").textContent =
+      data.balance + " ⭐";
+
+  } catch (error) {
+    status.textContent = "❌ " + error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function showPage(id, btn) {
+  document.querySelectorAll(".section").forEach(section => {
+    section.classList.remove("active");
+  });
+
+  document.getElementById(id).classList.add("active");
+
+  document.querySelectorAll(".nav button").forEach(button => {
+    button.classList.remove("active");
+  });
+
+  btn.classList.add("active");
+}
+
+function shareInvite() {
+  const link = "https://t.me/Sv123Starsbot";
+  const text = "Присоединяйся к STAR REFERRAL и зарабатывай бонусы!";
+
+  tg.openTelegramLink(
+    "https://t.me/share/url?url=" +
+    encodeURIComponent(link) +
+    "&text=" +
+    encodeURIComponent(text)
+  );
+}
+
+if (user) {
+  document.getElementById("userId").textContent = "ID: " + user.id;
+}
+
+loadAccount();
+</script>
+
+</body>
+</html>

@@ -565,7 +565,7 @@ async def buttons(update, context):
 # АДМИН-ПАНЕЛЬ
 # =========================
 
-
+async def admin(update, context):
 
 async def addstars(update, context):
 

@@ -396,6 +396,7 @@ async def notify_admin(request_id, user_id, amount):
 # BOT BUTTONS
 # =========================
 
+
 async def buttons(update, context):
     query = update.callback_query
     user_id = query.from_user.id
@@ -410,6 +411,7 @@ async def buttons(update, context):
         await show_menu(update, context)
         return
 
+    # РЕФЕРАЛЬНАЯ ССЫЛКА
     if action == "invite":
         username = (await bot_app.bot.get_me()).username
         link = f"https://t.me/{username}?start=ref_{user_id}"
@@ -421,6 +423,57 @@ async def buttons(update, context):
         )
         return
 
+    # ПРОСМОТР ЗАЯВОК
+    if action == "admin_withdrawals":
+        if user_id != ADMIN_ID:
+            return
+
+        async with db.acquire() as conn:
+            requests = await conn.fetch("""
+                SELECT id, user_id, amount, created_at
+                FROM withdrawals
+                WHERE status = 'pending'
+                ORDER BY created_at ASC
+                LIMIT 30
+            """)
+
+        if not requests:
+            await query.message.reply_text(
+                "📭 Ожидающих заявок нет."
+            )
+            return
+
+        await query.message.reply_text(
+            f"💸 ОЖИДАЮЩИЕ ЗАЯВКИ: {len(requests)}"
+        )
+
+        for request in requests:
+            request_id = request["id"]
+            target_id = request["user_id"]
+            amount = request["amount"]
+
+            keyboard = InlineKeyboardMarkup([
+                [
+                    InlineKeyboardButton(
+                        "✅ Выплачено",
+                        callback_data=f"paid_{request_id}"
+                    ),
+                    InlineKeyboardButton(
+                        "❌ Отклонить",
+                        callback_data=f"reject_{request_id}"
+                    )
+                ]
+            ])
+
+            await query.message.reply_text(
+                f"📥 Заявка №{request_id}\n"
+                f"👤 ID: {target_id}\n"
+                f"💰 Сумма: {amount} ⭐",
+                reply_markup=keyboard
+            )
+        return
+
+    # СОЗДАНИЕ ЗАЯВКИ
     if action == "withdraw":
         request_id = await create_withdrawal(user_id)
 
@@ -444,12 +497,9 @@ async def buttons(update, context):
         )
         return
 
+    # ОБРАБОТКА ЗАЯВКИ
     if action.startswith(("paid_", "reject_")):
         if user_id != ADMIN_ID:
-            await query.answer(
-                "Нет доступа",
-                show_alert=True
-            )
             return
 
         try:
@@ -465,7 +515,6 @@ async def buttons(update, context):
 
         async with db.acquire() as conn:
             async with conn.transaction():
-
                 request = await conn.fetchrow("""
                     SELECT *
                     FROM withdrawals
@@ -476,7 +525,7 @@ async def buttons(update, context):
 
                 if not request:
                     await query.message.reply_text(
-                        "Эта заявка уже обработана."
+                        "⚠️ Эта заявка уже обработана."
                     )
                     return
 
@@ -509,8 +558,9 @@ async def buttons(update, context):
             log.exception("User notification failed")
 
         await query.message.reply_text(
-            f"Заявка №{request_id}: {status}"
+            f"✅ Заявка №{request_id}: {status}"
         )
+        return
 
 
 # =========================

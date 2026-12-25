@@ -1230,20 +1230,29 @@ def verify_telegram_data(init_data):
         return None
 
 
+#
 # =====================================================
 # CORS
 # =====================================================
 
 def cors_headers():
-
     return {
         "Access-Control-Allow-Origin": FRONTEND_URL,
         "Access-Control-Allow-Headers": (
             "Content-Type, X-Telegram-Init-Data"
         ),
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Content-Type": "application/json",
+        "Access-Control-Max-Age": "86400",
+        "Vary": "Origin",
     }
+
+
+def api_json(data, status=200):
+    return web.json_response(
+        data,
+        status=status,
+        headers=cors_headers(),
+    )
 
 
 # =====================================================
@@ -1252,84 +1261,92 @@ def cors_headers():
 
 async def api_me(request):
 
-    headers = cors_headers()
-
     if request.method == "OPTIONS":
-
         return web.Response(
             status=204,
-            headers=headers,
+            headers=cors_headers(),
         )
 
-    user = verify_telegram_data(
-        request.headers.get(
+    try:
+        init_data = request.headers.get(
             "X-Telegram-Init-Data",
             "",
         )
-    )
 
-    if not user:
+        user = verify_telegram_data(init_data)
 
-        return web.json_response(
-            {"error": "Unauthorized"},
-            status=401,
-            headers=headers,
+        if not user:
+            return api_json(
+                {"success": False, "error": "Unauthorized"},
+                status=401,
+            )
+
+        user_id = int(user["id"])
+
+        telegram_user = type(
+            "TelegramUser",
+            (),
+            {
+                "id": user_id,
+                "username": user.get("username"),
+                "is_bot": False,
+            },
+        )()
+
+        await register_user(telegram_user)
+
+        async with db.acquire() as conn:
+
+            row = await conn.fetchrow("""
+                SELECT
+                    balance,
+                    (
+                        SELECT COUNT(*)
+                        FROM referral_rewards
+                        WHERE inviter_id = $1
+                    ) AS friends
+                FROM users
+                WHERE user_id = $1
+            """, user_id)
+
+            if not row:
+                return api_json(
+                    {
+                        "success": False,
+                        "error": "User not found",
+                    },
+                    status=404,
+                )
+
+            earned = await conn.fetchval("""
+                SELECT COALESCE(SUM(amount), 0)
+                FROM referral_rewards
+                WHERE inviter_id = $1
+            """, user_id)
+
+        return api_json({
+            "success": True,
+            "balance": int(row["balance"] or 0),
+            "friends": int(row["friends"] or 0),
+            "earned": int(earned or 0),
+            "username": (
+                user.get("username")
+                or user.get("first_name")
+                or "Пользователь"
+            ),
+            "min_withdraw": MIN_WITHDRAW,
+        })
+
+    except Exception:
+        log.exception("MINI APP API_ME ERROR")
+
+        return api_json(
+            {
+                "success": False,
+                "error": "Ошибка загрузки аккаунта",
+            },
+            status=500,
         )
-
-    user_id = int(user["id"])
-
-    await register_user(
-        type("TelegramUser", (), {
-            "id": user_id,
-            "username": user.get("username"),
-            "is_bot": False,
-        })()
-    )
-
-    async with db.acquire() as conn:
-
-        row = await conn.fetchrow("""
-            SELECT
-                balance,
-                (
-                    SELECT COUNT(*)
-                    FROM referral_rewards
-                    WHERE inviter_id = $1
-                ) AS friends
-            FROM users
-            WHERE user_id = $1
-        """, user_id)
-
-    if not row:
-
-        return web.json_response(
-            {"error": "User not found"},
-            status=404,
-            headers=headers,
-        )
-
-    earned = await db.fetchval("""
-        SELECT COALESCE(SUM(amount), 0)
-        FROM referral_rewards
-        WHERE inviter_id = $1
-    """, user_id)
-
-    result = {
-        "balance": row["balance"],
-        "friends": row["friends"],
-        "earned": earned,
-        "username": (
-            user.get("username")
-            or user.get("first_name")
-            or "Пользователь"
-        ),
-        "min_withdraw": MIN_WITHDRAW,
-    }
-
-    return web.json_response(
-        result,
-        headers=headers,
-    )
 
 
 # =====================================================
@@ -1338,99 +1355,110 @@ async def api_me(request):
 
 async def api_withdraw(request):
 
-    headers = cors_headers()
-
     if request.method == "OPTIONS":
-
         return web.Response(
             status=204,
-            headers=headers,
+            headers=cors_headers(),
         )
 
-    user = verify_telegram_data(
-        request.headers.get(
+    try:
+        init_data = request.headers.get(
             "X-Telegram-Init-Data",
             "",
         )
-    )
 
-    if not user:
+        user = verify_telegram_data(init_data)
 
-        return web.json_response(
-            {"error": "Unauthorized"},
-            status=401,
-            headers=headers,
-        )
+        if not user:
+            return api_json(
+                {
+                    "success": False,
+                    "error": "Unauthorized",
+                },
+                status=401,
+            )
 
-    user_id = int(user["id"])
+        user_id = int(user["id"])
 
-    # Старый frontend без amount продолжит работать:
-    # в таком случае создаётся заявка на 15 ⭐.
-    amount = MIN_WITHDRAW
-
-    try:
+        amount = MIN_WITHDRAW
 
         if request.can_read_body:
-
             body = await request.json()
 
+            if not isinstance(body, dict):
+                return api_json(
+                    {
+                        "success": False,
+                        "error": "Некорректный запрос",
+                    },
+                    status=400,
+                )
+
             if "amount" in body:
-                amount = int(body["amount"])
+                raw_amount = body["amount"]
 
-    except (ValueError, TypeError, json.JSONDecodeError):
+                if isinstance(raw_amount, bool):
+                    raise ValueError("Invalid amount")
 
-        return web.json_response(
-            {
-                "success": False,
-                "error": "Некорректная сумма",
-            },
-            status=400,
-            headers=headers,
+                amount = int(raw_amount)
+
+        if amount < MIN_WITHDRAW:
+            return api_json(
+                {
+                    "success": False,
+                    "error": (
+                        f"Минимальный вывод — {MIN_WITHDRAW} ⭐"
+                    ),
+                },
+                status=400,
+            )
+
+        request_id = await create_withdrawal(
+            user_id,
+            amount,
         )
 
-    if amount < MIN_WITHDRAW:
+        if not request_id:
+            return api_json(
+                {
+                    "success": False,
+                    "error": "Недостаточно звёзд на балансе",
+                },
+                status=400,
+            )
 
-        return web.json_response(
-            {
-                "success": False,
-                "error": f"Минимальный вывод — {MIN_WITHDRAW} ⭐",
-            },
-            status=400,
-            headers=headers,
+        await notify_admin(
+            request_id,
+            user_id,
+            amount,
         )
 
-    request_id = await create_withdrawal(
-        user_id,
-        amount,
-    )
-
-    if not request_id:
-
-        return web.json_response(
-            {
-                "success": False,
-                "error": "Недостаточно звёзд на балансе",
-            },
-            status=400,
-            headers=headers,
-        )
-
-    await notify_admin(
-        request_id,
-        user_id,
-        amount,
-    )
-
-    return web.json_response(
-        {
+        return api_json({
             "success": True,
             "request_id": request_id,
             "amount": amount,
             "message": "Заявка принята",
-        },
-        headers=headers,
-    )
+        })
 
+    except (ValueError, TypeError):
+        return api_json(
+            {
+                "success": False,
+                "error": "Укажи корректную сумму",
+            },
+            status=400,
+        )
+
+    except Exception:
+        log.exception("MINI APP API_WITHDRAW ERROR")
+
+        return api_json(
+            {
+                "success": False,
+                "error": "Ошибка создания заявки",
+            },
+            status=500,
+        )
 
 # =====================================================
 # TELEGRAM WEBHOOK

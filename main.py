@@ -838,7 +838,9 @@ async def main():
 
     bot_app.add_handler(
         CommandHandler("admin", admin)
-    )
+    ) bot_app.add_handler(
+    CommandHandler("addstars", addstars)
+)
 
     bot_app.add_handler(
         CallbackQueryHandler(buttons)

@@ -133,6 +133,26 @@ async def init_db():
                 status TEXT NOT NULL DEFAULT 'pending',
                 created_at TIMESTAMPTZ DEFAULT NOW()
             )
+        """)        # Одноразовые задания Instagram и TikTok
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS task_claims (
+                user_id BIGINT NOT NULL,
+                task_key TEXT NOT NULL,
+                reward INTEGER NOT NULL,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                PRIMARY KEY (user_id, task_key)
+            )
+        """)
+
+        # Ежедневные бонусы
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS daily_rewards (
+                user_id BIGINT NOT NULL,
+                reward_date DATE NOT NULL,
+                amount INTEGER NOT NULL,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                PRIMARY KEY (user_id, reward_date)
+            )
         """)
 
         await conn.execute("""

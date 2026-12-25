@@ -2,135 +2,406 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>STAR REFERRAL</title>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 20px;
-      background: #080d0b;
-      color: white;
-      font-family: Arial, sans-serif;
-    }
-    .header {
-      text-align: center;
-      padding: 20px 0;
-    }
-    .header h1 {
-      color: #35e58b;
-      font-size: 27px;
-      margin-bottom: 5px;
-    }
-    .muted { color: #9ba9a1; font-size: 14px; }
-    .card {
-      background: #121d17;
-      border: 1px solid #263d30;
-      border-radius: 17px;
-      padding: 20px;
-      margin-bottom: 15px;
-    }
-    .big {
-      color: #35e58b;
-      font-size: 30px;
-      font-weight: bold;
-      margin-top: 10px;
-    }
-    .section { display: none; }
-    .section.active { display: block; }
-    button {
-      width: 100%;
-      padding: 15px;
-      border: 0;
-      border-radius: 12px;
-      background: #27d982;
-      color: #07130c;
-      font-size: 16px;
-      font-weight: bold;
-      margin-top: 10px;
-      cursor: pointer;
-    }
-    button:disabled { opacity: 0.5; }
-    .nav {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-      margin: 20px 0;
-    }
-    .nav button {
-      background: #17251d;
-      color: white;
-      font-size: 13px;
-      padding: 13px 5px;
-      margin: 0;
-    }
-    .nav button.active {
-      background: #27d982;
-      color: #07130c;
-    }
-    #withdrawStatus {
-      font-size: 13px;
-      line-height: 1.5;
-      margin-top: 12px;
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>STAR REFERRAL</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+<style>
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root {
+  --bg: #070b09;
+  --card: #101914;
+  --green: #32e88b;
+  --muted: #8d9b92;
+  --border: rgba(68, 232, 142, .14);
+}
+
+body {
+  margin: 0;
+  padding: 18px 16px 35px;
+  background:
+    radial-gradient(ellipse at 50% -10%, #123322 0%, transparent 48%),
+    var(--bg);
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 12px 2px 25px;
+}
+
+.logo {
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+
+.logo span { color: var(--green); }
+
+.online {
+  color: var(--green);
+  font-size: 11px;
+  background: #10251a;
+  border: 1px solid var(--border);
+  padding: 7px 11px;
+  border-radius: 20px;
+}
+
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  background: linear-gradient(145deg, #35ed91, #087a43);
+  display: grid;
+  place-items: center;
+  color: #04140b;
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.profile-name {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 5px;
+}
+
+.card {
+  background: linear-gradient(145deg, #14231a, #0d1511);
+  border: 1px solid var(--border);
+  border-radius: 21px;
+  padding: 19px;
+  margin-bottom: 13px;
+}
+
+.balance-card {
+  position: relative;
+  overflow: hidden;
+  padding: 23px;
+  background:
+    radial-gradient(circle at 90% 15%, rgba(50,232,139,.19), transparent 40%),
+    linear-gradient(135deg, #173b27, #0d1711 75%);
+  border: 1px solid rgba(50,232,139,.3);
+  box-shadow: 0 10px 35px rgba(0,0,0,.2);
+}
+
+.balance-label {
+  color: #b6d2c0;
+  font-size: 13px;
+}
+
+.balance {
+  font-size: 39px;
+  font-weight: 900;
+  color: var(--green);
+  margin: 12px 0 5px;
+  letter-spacing: -1px;
+}
+
+.balance-sub {
+  font-size: 12px;
+  color: #a4b9aa;
+}
+
+.section-title {
+  font-size: 18px;
+  font-weight: 800;
+  margin: 23px 2px 13px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 11px;
+}
+
+.stat {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 17px 14px;
+}
+
+.stat-icon {
+  font-size: 20px;
+  margin-bottom: 12px;
+}
+
+.stat-value {
+  color: var(--green);
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.stat-label {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 6px;
+}
+
+button {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+  font-weight: 800;
+}
+
+.primary {
+  width: 100%;
+  padding: 16px;
+  margin-top: 15px;
+  border-radius: 14px;
+  color: #04140b;
+  background: linear-gradient(100deg, #39f09a, #1bc875);
+  font-size: 15px;
+  box-shadow: 0 5px 20px rgba(39,217,130,.13);
+}
+
+.primary:disabled {
+  opacity: .5;
+}
+
+.secondary {
+  width: 100%;
+  padding: 15px;
+  border-radius: 13px;
+  background: #1a2a20;
+  color: var(--green);
+  font-size: 14px;
+  margin-top: 12px;
+  border: 1px solid var(--border);
+}
+
+.section {
+  display: none;
+  animation: appear .2s ease;
+}
+
+.section.active { display: block; }
+
+@keyframes appear {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.nav {
+  position: sticky;
+  bottom: 10px;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  padding: 7px;
+  margin: 24px 0 20px;
+  background: rgba(17,27,21,.96);
+  border: 1px solid var(--border);
+  border-radius: 17px;
+  backdrop-filter: blur(15px);
+}
+
+.nav button {
+  background: transparent;
+  color: #87958b;
+  border-radius: 12px;
+  padding: 12px 3px;
+  font-size: 12px;
+}
+
+.nav button.active {
+  background: #1b3827;
+  color: var(--green);
+}
+
+.input-label {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 18px 0 8px;
+}
+
+input {
+  width: 100%;
+  padding: 16px;
+  background: #080f0b;
+  color: white;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  outline: none;
+  font-size: 17px;
+}
+
+input:focus {
+  border-color: var(--green);
+}
+
+.notice {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  margin-top: 13px;
+}
+
+.status {
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 13px;
+  overflow-wrap: anywhere;
+}
+
+.green { color: var(--green); }
+
+.footer {
+  text-align: center;
+  color: #59665d;
+  font-size: 10px;
+  margin-top: 28px;
+}
+</style>
 </head>
+
 <body>
 
-  <div class="header">
-    <h1>⭐ STAR REFERRAL</h1>
-    <div class="muted">Твоя бонусная система</div>
+<div class="header">
+  <div class="logo">⭐ STAR <span>REFERRAL</span></div>
+  <div class="online">● ONLINE</div>
+</div>
+
+<div class="profile">
+  <div class="avatar">★</div>
+  <div>
+    <div class="profile-name" id="username">Загрузка...</div>
+    <div class="muted" id="userId">Личный кабинет</div>
+  </div>
+</div>
+
+<div class="nav">
+  <button class="active" onclick="showPage('home',this)">⌂ Главная</button>
+  <button onclick="showPage('friendsPage',this)">♧ Друзья</button>
+  <button onclick="showPage('wallet',this)">✧ Кошелёк</button>
+</div>
+
+<div id="home" class="section active">
+
+  <div class="card balance-card">
+    <div class="balance-label">ТВОЙ ДОСТУПНЫЙ БАЛАНС</div>
+    <div class="balance" id="balance">0 ⭐</div>
+    <div class="balance-sub">Зарабатывай, приглашая друзей</div>
+  </div>
+
+  <div class="section-title">Твоя статистика</div>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-icon">👥</div>
+      <div class="stat-value" id="friends">0</div>
+      <div class="stat-label">Приглашённых друзей</div>
+    </div>
+
+    <div class="stat">
+      <div class="stat-icon">💎</div>
+      <div class="stat-value" id="earned">0 ⭐</div>
+      <div class="stat-label">Всего заработано</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <div style="font-weight:800">🚀 Приглашай и зарабатывай</div>
+    <div class="notice">
+      Получай 3 ⭐ за каждого подтверждённого друга.
+      Приглашай больше — зарабатывай больше!
+    </div>
+    <button class="primary" onclick="shareInvite()">
+      ПРИГЛАСИТЬ ДРУЗЕЙ
+    </button>
+  </div>
+
+</div>
+
+<div id="friendsPage" class="section">
+
+  <div class="section-title">Реферальная программа</div>
+
+  <div class="card">
+    <div style="font-size:35px">🎁</div>
+    <h3>Зарабатывай вместе с друзьями</h3>
+    <p class="notice">
+      За каждого подтверждённого приглашённого
+      пользователя ты получаешь 3 ⭐ на свой баланс.
+    </p>
+    <button class="primary" onclick="shareInvite()">
+      ПОДЕЛИТЬСЯ ССЫЛКОЙ
+    </button>
   </div>
 
   <div class="card">
-    <div class="muted">Пользователь</div>
-    <h3 id="username">Загрузка...</h3>
-    <div class="muted" id="userId"></div>
+    <div class="muted">Твои приглашённые друзья</div>
+    <div class="balance" id="friendsBig">0</div>
+    <div class="notice">Количество подтверждённых рефералов</div>
   </div>
 
-  <div class="nav">
-    <button class="active" onclick="showPage('home', this)">Главная</button>
-    <button onclick="showPage('friendsPage', this)">Друзья</button>
-    <button onclick="showPage('wallet', this)">Кошелёк</button>
+</div>
+
+<div id="wallet" class="section">
+
+  <div class="section-title">Твой кошелёк</div>
+
+  <div class="card balance-card">
+    <div class="balance-label">ДОСТУПНО ДЛЯ ВЫВОДА</div>
+    <div class="balance" id="walletBalance">0 ⭐</div>
   </div>
 
-  <div id="home" class="section active">
-    <div class="card">
-      <div class="muted">Твой баланс</div>
-      <div class="big" id="balance">0 ⭐</div>
+  <div class="card">
+    <h3>💸 Создать заявку</h3>
+    <div class="notice">
+      Минимальная сумма — 15 ⭐.
+      Укажи сумму в пределах доступного баланса.
     </div>
 
-    <div class="card">
-      <div class="muted">Приглашённые друзья</div>
-      <div class="big" id="friends">0</div>
-    </div>
+    <div class="input-label">Сумма вывода ⭐</div>
+    <input
+      id="withdrawAmount"
+      type="number"
+      inputmode="numeric"
+      min="15"
+      step="1"
+      placeholder="Например, 15"
+    >
 
-    <div class="card">
-      <div class="muted">Всего заработано</div>
-      <div class="big" id="earned">0 ⭐</div>
+    <button class="primary" id="withdrawButton"
+      onclick="createWithdrawRequest()">
+      СОЗДАТЬ ЗАЯВКУ
+    </button>
+
+    <div id="withdrawStatus" class="status"></div>
+
+    <div class="notice">
+      Заявки проверяются администратором вручную.
     </div>
   </div>
 
-  <div id="friendsPage" class="section">
-    <div class="card">
-      <h3>👥 Приглашай друзей</h3>
-      <p class="muted">Получай 3 ⭐ за каждого подтверждённого реферала.</p>
-      <button onclick="shareInvite()">Пригласить друзей</button>
-    </div>
-  </div>
+</div>
 
-  <div id="wallet" class="section">
-    <div class="card">
-      <h3>💳 Вывод средств</h3>
-      <div class="muted">Минимальная заявка — 15 ⭐</div>
-      <button id="withdrawButton" onclick="createWithdrawRequest()">
-        💸 Создать заявку
-      </button>
-      <p id="withdrawStatus"></p>
-    </div>
-  </div>
+<div class="footer">
+  STAR REFERRAL 2.0 · ТВОЯ БОНУСНАЯ СИСТЕМА
+</div>
 
 <script>
 const tg = window.Telegram.WebApp;
@@ -138,6 +409,7 @@ tg.ready();
 tg.expand();
 
 const user = tg.initDataUnsafe?.user;
+let currentBalance = 0;
 
 async function loadAccount() {
   const initData = tg.initData || "";
@@ -163,11 +435,29 @@ async function loadAccount() {
       throw new Error(data.error || "Ошибка загрузки");
     }
 
-    document.getElementById("balance").textContent = data.balance + " ⭐";
-    document.getElementById("friends").textContent = data.friends;
-    document.getElementById("earned").textContent = data.earned + " ⭐";
+    currentBalance = Number(data.balance) || 0;
+
+    document.getElementById("balance").textContent =
+      currentBalance + " ⭐";
+
+    document.getElementById("walletBalance").textContent =
+      currentBalance + " ⭐";
+
+    document.getElementById("friends").textContent =
+      data.friends ?? 0;
+
+    document.getElementById("friendsBig").textContent =
+      data.friends ?? 0;
+
+    document.getElementById("earned").textContent =
+      (data.earned ?? 0) + " ⭐";
+
     document.getElementById("username").textContent =
-      data.username || "Пользователь";
+      data.username || user?.first_name || "Пользователь";
+
+    document.getElementById("userId").textContent =
+      "ID: " + (user?.id || "");
+
   } catch (error) {
     console.error(error);
     alert("Не удалось загрузить данные: " + error.message);
@@ -177,10 +467,23 @@ async function loadAccount() {
 async function createWithdrawRequest() {
   const button = document.getElementById("withdrawButton");
   const status = document.getElementById("withdrawStatus");
+  const amountInput = document.getElementById("withdrawAmount");
   const initData = tg.initData || "";
+
+  const amount = Number(amountInput.value);
 
   if (!initData) {
     status.textContent = "Открой приложение через Telegram.";
+    return;
+  }
+
+  if (!Number.isInteger(amount) || amount < 15) {
+    status.textContent = "Минимальная сумма — 15 ⭐.";
+    return;
+  }
+
+  if (amount > currentBalance) {
+    status.textContent = "Недостаточно звёзд на балансе.";
     return;
   }
 
@@ -196,7 +499,7 @@ async function createWithdrawRequest() {
           "Content-Type": "application/json",
           "X-Telegram-Init-Data": initData
         },
-        body: JSON.stringify({})
+        body: JSON.stringify({ amount: amount })
       }
     );
 
@@ -206,16 +509,26 @@ async function createWithdrawRequest() {
       throw new Error(data.error || "Ошибка создания заявки");
     }
 
+    currentBalance = Number(data.balance);
+
+    document.getElementById("balance").textContent =
+      currentBalance + " ⭐";
+
+    document.getElementById("walletBalance").textContent =
+      currentBalance + " ⭐";
+
     status.textContent =
       "✅ Заявка №" + data.request_id +
       " на " + data.amount +
       " ⭐ принята. Ожидай проверки администратора.";
 
-    document.getElementById("balance").textContent =
-      data.balance + " ⭐";
+    amountInput.value = "";
+
+    tg.HapticFeedback?.notificationOccurred("success");
 
   } catch (error) {
     status.textContent = "❌ " + error.message;
+    tg.HapticFeedback?.notificationOccurred("error");
   } finally {
     button.disabled = false;
   }
@@ -233,11 +546,14 @@ function showPage(id, btn) {
   });
 
   btn.classList.add("active");
+
+  tg.HapticFeedback?.selectionChanged();
 }
 
 function shareInvite() {
   const link = "https://t.me/Sv123Starsbot";
-  const text = "Присоединяйся к STAR REFERRAL и зарабатывай бонусы!";
+  const text =
+    "Присоединяйся к STAR REFERRAL и зарабатывай бонусы!";
 
   tg.openTelegramLink(
     "https://t.me/share/url?url=" +
@@ -248,7 +564,8 @@ function shareInvite() {
 }
 
 if (user) {
-  document.getElementById("userId").textContent = "ID: " + user.id;
+  document.getElementById("userId").textContent =
+    "ID: " + user.id;
 }
 
 loadAccount();

@@ -566,61 +566,64 @@ async def buttons(update, context):
 # =========================
 
 
-async def admin(update, context):
+
+async def addstars(update, context):
 
     if update.effective_user.id != ADMIN_ID:
         return
 
+    if len(context.args) != 2:
+        await update.message.reply_text(
+            "Использование:\n"
+            "/addstars ID СУММА\n\n"
+            "Пример:\n"
+            "/addstars 123456789 10"
+        )
+        return
+
+    try:
+        target_id = int(context.args[0])
+        amount = int(context.args[1])
+    except ValueError:
+        await update.message.reply_text(
+            "ID и сумма должны быть числами."
+        )
+        return
+
+    if amount <= 0 or amount > 100000:
+        await update.message.reply_text(
+            "Сумма должна быть от 1 до 100000."
+        )
+        return
+
     async with db.acquire() as c:
-        users = await c.fetchval("""
-            SELECT COUNT(*) FROM users
-        """)
+        row = await c.fetchrow("""
+            UPDATE users
+            SET balance = balance + $1
+            WHERE user_id = $2
+            RETURNING balance
+        """, amount, target_id)
 
-        pending = await c.fetchval("""
-            SELECT COUNT(*) FROM withdrawals
-            WHERE status = 'pending'
-        """)
-
-        balance = await c.fetchval("""
-            SELECT COALESCE(SUM(balance), 0)
-            FROM users
-        """)
-
-    keyboard = [
-        [
-            InlineKeyboardButton(
-                "📊 Статистика",
-                callback_data="admin_stats"
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "👥 Пользователи",
-                callback_data="admin_users"
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "⭐ Начислить звёзды",
-                callback_data="admin_add"
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "💸 Заявки на вывод",
-                callback_data="admin_withdrawals"
-            )
-        ]
-    ]
+    if not row:
+        await update.message.reply_text(
+            "Пользователь не найден."
+        )
+        return
 
     await update.message.reply_text(
-        "⭐ STAR REFERRAL — ADMIN\n\n"
-        f"Пользователей: {users}\n"
-        f"Ожидают выплаты: {pending}\n"
-        f"Общий баланс: {balance} ⭐\n\n"
-        "Выбери действие:",
-        reply_markup=InlineKeyboardMarkup(keyboard)
+        f"✅ Начислено {amount} ⭐\n"
+        f"Пользователь: {target_id}\n"
+        f"Новый баланс: {row['balance']} ⭐"
     )
+
+    try:
+        await bot_app.bot.send_message(
+            target_id,
+            f"⭐ Тебе начислено {amount} звёзд!"
+        )
+    except Exception:
+        pass
+
 
 
 

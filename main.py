@@ -567,6 +567,15 @@ async def buttons(update, context):
 
 async def admin(update, context):
 
+    if update.effective_user.id != ADMIN_ID:
+        return
+
+    await update.message.reply_text(
+        "⭐ STAR REFERRAL — ADMIN\n\n"
+        "Панель администратора открыта."
+    )
+
+
 async def addstars(update, context):
 
     if update.effective_user.id != ADMIN_ID:

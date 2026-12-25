@@ -1,167 +1,4 @@
 
-import os
-import json
-import time
-import hmac
-import hashlib
-import asyncio
-import logging
-import secrets
-from urllib.parse import parse_qsl
-
-import asyncpg
-from aiohttp import web
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.error import BadRequest, Forbidden, TelegramError
-from telegram.ext import (
-    Application,
-    CommandHandler,
-    CallbackQueryHandler,
-)
-
-# =========================
-# CONFIGURATION
-# =========================
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-)
-log = logging.getLogger("star_referral")
-
-TOKEN = os.environ["BOT_TOKEN"]
-ADMIN_ID = int(os.environ["ADMIN_ID"])
-CHANNEL_ID = int(os.environ["CHANNEL_ID"])
-CHANNEL_URL = os.environ["CHANNEL_URL"]
-DATABASE_URL = os.environ["DATABASE_URL"]
-PUBLIC_URL = os.environ["RENDER_EXTERNAL_URL"].rstrip("/")
-
-FRONTEND_URL = "https://golovinovk22-blip.github.io"
-WEBHOOK_SECRET = (
-    os.getenv("WEBHOOK_SECRET") or secrets.token_urlsafe(32)
-)
-
-REWARD = 3
-MIN_WITHDRAW = 15
-
-bot_app = Application.builder().token(TOKEN).build()
-db = None
-
-
-# =========================
-# DATABASE
-# =========================
-
-async def init_db():
-    global db
-
-    log.info("Connecting to database...")
-
-    db = await asyncpg.create_pool(
-        DATABASE_URL,
-        ssl="require",
-        min_size=1,
-        max_size=5
-    )
-
-    async with db.acquire() as conn:
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS users (
-                user_id BIGINT PRIMARY KEY,
-                username TEXT,
-                balance INTEGER NOT NULL DEFAULT 0,
-                invited_by BIGINT,
-                subscribed BOOLEAN NOT NULL DEFAULT FALSE,
-                rewarded BOOLEAN NOT NULL DEFAULT FALSE,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS withdrawals (
-                id BIGSERIAL PRIMARY KEY,
-                user_id BIGINT NOT NULL,
-                amount INTEGER NOT NULL,
-                status TEXT NOT NULL DEFAULT 'pending',
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-
-        await conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_users_invited_by
-            ON users(invited_by)
-        """)
-
-        await conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_withdrawals_status
-            ON withdrawals(status)
-        """)
-
-        database_name = await conn.fetchval(
-            "SELECT current_database()"
-        )
-        log.info("Database connected: %s", database_name)
-
-    log.info("Database initialization complete")
-
-
-# =========================
-# USER REGISTRATION
-# =========================
-
-async def register_user(user, inviter=None):
-    if not user or user.is_bot:
-        return
-
-    if inviter == user.id:
-        inviter = None
-
-    async with db.acquire() as conn:
-        await conn.execute("""
-            INSERT INTO users(user_id, username, invited_by)
-            VALUES($1, $2, $3)
-            ON CONFLICT(user_id) DO NOTHING
-        """, user.id, user.username, inviter)
-
-        await conn.execute("""
-            UPDATE users
-            SET username = $1
-            WHERE user_id = $2
-        """, user.username, user.id)
-
-
-# =========================
-# SUBSCRIPTION
-# =========================
-
-async def is_subscribed(user_id):
-    try:
-        member = await bot_app.bot.get_chat_member(
-            CHANNEL_ID,
-            user_id
-        )
-
-        return (
-            member.status in ("member", "administrator", "creator")
-            or (
-                member.status == "restricted"
-                and getattr(member, "is_member", False)
-            )
-        )
-
-    except Forbidden:
-        log.warning("Cannot check channel membership for %s", user_id)
-        return False
-
-    except TelegramError:
-        log.exception("Membership check failed")
-        return False
-
-
-# =========================
-# REFERRAL REWARD
-# =========================
-
 async def confirm_referral(user_id):
     async with db.acquire() as conn:
         async with conn.transaction():
@@ -173,23 +10,53 @@ async def confirm_referral(user_id):
                 FOR UPDATE
             """, user_id)
 
-            if not user or user["rewarded"]:
+            if not user:
+                return False
+
+            if user["rewarded"]:
                 return False
 
             inviter = user["invited_by"]
 
-            if inviter and inviter != user_id:
-                inviter_exists = await conn.fetchval("""
-                    SELECT 1 FROM users
+            if not inviter or inviter == user_id:
+                await conn.execute("""
+                    UPDATE users
+                    SET subscribed = TRUE
                     WHERE user_id = $1
-                """, inviter)
+                """, user_id)
+                return False
 
-                if inviter_exists:
-                    await conn.execute("""
-                        UPDATE users
-                        SET balance = balance + $1
-                        WHERE user_id = $2
-                    """, REWARD, inviter)
+            inviter_exists = await conn.fetchval("""
+                SELECT 1
+                FROM users
+                WHERE user_id = $1
+            """, inviter)
+
+            if not inviter_exists:
+                await conn.execute("""
+                    UPDATE users
+                    SET subscribed = TRUE
+                    WHERE user_id = $1
+                """, user_id)
+                return False
+
+            inserted = await conn.fetchval("""
+                INSERT INTO referral_rewards (
+                    referred_user_id,
+                    inviter_id,
+                    amount
+                )
+                VALUES ($1, $2, $3)
+                ON CONFLICT (referred_user_id) DO NOTHING
+                RETURNING referred_user_id
+            """, user_id, inviter, REWARD)
+
+            if inserted:
+                await conn.execute("""
+                    UPDATE users
+                    SET balance = balance + $1
+                    WHERE user_id = $2
+                """, REWARD, inviter)
 
             await conn.execute("""
                 UPDATE users
@@ -198,120 +65,7 @@ async def confirm_referral(user_id):
                 WHERE user_id = $1
             """, user_id)
 
-            return bool(inviter)
-
-
-# =========================
-# MAIN MENU
-# =========================
-
-async def show_menu(update, context):
-    user = update.effective_user
-
-    if not user:
-        return
-
-    if not await is_subscribed(user.id):
-        keyboard = [
-            [
-                InlineKeyboardButton(
-                    "📢 Подписаться на канал",
-                    url=CHANNEL_URL
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "✅ Проверить подписку",
-                    callback_data="check"
-                )
-            ]
-        ]
-
-        text = (
-            "⭐ STAR REFERRAL\n\n"
-            "Подпишись на наш канал, чтобы участвовать "
-            "в реферальной программе.\n\n"
-            "После подписки нажми «Проверить подписку»."
-        )
-
-        await send_or_edit(
-            update,
-            text,
-            InlineKeyboardMarkup(keyboard)
-        )
-        return
-
-    await confirm_referral(user.id)
-
-    async with db.acquire() as conn:
-        row = await conn.fetchrow("""
-            SELECT balance FROM users
-            WHERE user_id = $1
-        """, user.id)
-
-        friends = await conn.fetchval("""
-            SELECT COUNT(*)
-            FROM users
-            WHERE invited_by = $1 AND rewarded = TRUE
-        """, user.id)
-
-    balance = row["balance"] if row else 0
-
-    keyboard = [
-        [
-            InlineKeyboardButton(
-                "👥 Пригласить друзей",
-                callback_data="invite"
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "💰 Вывести звёзды",
-                callback_data="withdraw"
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "🔄 Обновить",
-                callback_data="refresh"
-            )
-        ]
-    ]
-
-    text = (
-        "⭐ STAR REFERRAL\n\n"
-        f"💰 Твой баланс: {balance} ⭐\n"
-        f"👥 Подтверждённых друзей: {friends}\n"
-        f"🎁 Награда за друга: {REWARD} ⭐\n"
-        f"📤 Минимальный вывод: {MIN_WITHDRAW} ⭐\n\n"
-        "Приглашай друзей и получай звёзды!"
-    )
-
-    await send_or_edit(
-        update,
-        text,
-        InlineKeyboardMarkup(keyboard)
-    )
-
-
-async def send_or_edit(update, text, markup):
-    query = update.callback_query
-
-    if query:
-        try:
-            await query.edit_message_text(
-                text,
-                reply_markup=markup
-            )
-        except BadRequest as error:
-            if "Message is not modified" not in str(error):
-                log.warning("Edit message failed: %s", error)
-    elif update.message:
-        await update.message.reply_text(
-            text,
-            reply_markup=markup
-        )
-
+            return bool(inserted)
 
 # =========================
 # START COMMAND

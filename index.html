@@ -30,18 +30,12 @@ async function loadAccount() {
       throw new Error(data.error || "Ошибка загрузки");
     }
 
-    document.getElementById("balance").textContent =
-      data.balance + " ⭐";
-
-    document.getElementById("friends").textContent =
-      data.friends;
-
-    document.getElementById("earned").textContent =
-      data.earned + " ⭐";
+    document.getElementById("balance").textContent = data.balance + " ⭐";
+    document.getElementById("friends").textContent = data.friends;
+    document.getElementById("earned").textContent = data.earned + " ⭐";
 
     if (data.username) {
-      document.getElementById("username").textContent =
-        data.username;
+      document.getElementById("username").textContent = data.username;
     }
   } catch (error) {
     console.error(error);
@@ -50,13 +44,8 @@ async function loadAccount() {
 }
 
 async function createWithdrawRequest() {
-  const button = document.querySelector(
-    '#wallet button'
-  );
-  const status = document.getElementById(
-    "withdrawStatus"
-  );
-
+  const button = document.getElementById("withdrawButton");
+  const status = document.getElementById("withdrawStatus");
   const initData = tg.initData || "";
 
   if (!initData) {
@@ -83,9 +72,7 @@ async function createWithdrawRequest() {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(
-        data.error || "Не удалось создать заявку"
-      );
+      throw new Error(data.error || "Не удалось создать заявку");
     }
 
     status.textContent =
@@ -111,8 +98,6 @@ if (user) {
     "ID: " + user.id;
 }
 
-loadAccount();
-
 function showPage(id, btn) {
   document.querySelectorAll(".section").forEach(x =>
     x.classList.remove("active")
@@ -129,17 +114,14 @@ function showPage(id, btn) {
 
 function shareInvite() {
   const link = "https://t.me/Sv123Starsbot";
-  const text =
-    "Присоединяйся к STAR REFERRAL и зарабатывай бонусы!";
+  const text = "Присоединяйся к STAR REFERRAL и зарабатывай бонусы!";
 
-  if (tg.openTelegramLink) {
-    tg.openTelegramLink(
-      "https://t.me/share/url?url=" +
-      encodeURIComponent(link) +
-      "&text=" +
-      encodeURIComponent(text)
-    );
-  } else {
-    alert("Открой приложение через Telegram");
-  }
+  tg.openTelegramLink(
+    "https://t.me/share/url?url=" +
+    encodeURIComponent(link) +
+    "&text=" +
+    encodeURIComponent(text)
+  );
 }
+
+loadAccount();

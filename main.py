@@ -719,7 +719,96 @@ def verify_telegram_data(init_data):
 # =========================
 # MINI APP API
 # =========================
+async def api_withdraw(request):
 
+    headers = {
+        "Access-Control-Allow-Origin": FRONTEND_URL,
+        "Access-Control-Allow-Headers":
+            "Content-Type, X-Telegram-Init-Data",
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Vary": "Origin"
+    }
+
+    if request.method == "OPTIONS":
+        return web.Response(status=204, headers=headers)
+
+    init_data = request.headers.get(
+        "X-Telegram-Init-Data", ""
+    )
+
+    user = verify_telegram_data(init_data)
+
+    if not user:
+        return web.json_response(
+            {"error": "Unauthorized"},
+            status=401,
+            headers=headers
+        )
+
+    user_id = int(user["id"])
+    amount = 15
+
+    async with db.acquire() as c:
+        async with c.transaction():
+
+            row = await c.fetchrow("""
+                UPDATE users
+                SET balance = balance - $1
+                WHERE user_id = $2
+                AND balance >= $1
+                RETURNING balance
+            """, amount, user_id)
+
+            if not row:
+                return web.json_response(
+                    {"error": "Недостаточно звёзд"},
+                    status=400,
+                    headers=headers
+                )
+
+            req = await c.fetchrow("""
+                INSERT INTO withdrawals (
+                    user_id, amount, status
+                )
+                VALUES ($1, $2, 'pending')
+                RETURNING id
+            """, user_id, amount)
+
+    req_id = req["id"]
+
+    try:
+        keyboard = [[
+            InlineKeyboardButton(
+                "✅ Выплачено",
+                callback_data=f"paid_{req_id}"
+            ),
+            InlineKeyboardButton(
+                "❌ Отклонить",
+                callback_data=f"reject_{req_id}"
+            )
+        ]]
+
+        await bot_app.bot.send_message(
+            chat_id=ADMIN_ID,
+            text=(
+                f"💸 Новая заявка №{req_id}\n"
+                f"Пользователь: {user_id}\n"
+                f"Сумма: {amount} ⭐"
+            ),
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+    except Exception:
+        pass
+
+    return web.json_response(
+        {
+            "success": True,
+            "request_id": req_id,
+            "amount": amount,
+            "balance": row["balance"]
+        },
+        headers=headers
+    )
 async def api_me(request):
 
     headers = {
@@ -885,7 +974,12 @@ async def main():
     app.router.add_get("/", health)
 
     app.router.add_get("/api/me", api_me)
-    app.router.add_options("/api/me", api_me)
+app.router.add_options("/api/me", api_me)
+
+app.router.add_post("/api/withdraw", api_withdraw)
+app.router.add_options("/api/withdraw", api_withdraw)
+
+app.router.add_post("/telegram-webhook", webhook)
 
     app.router.add_post(
         "/telegram-webhook",

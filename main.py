@@ -828,6 +828,7 @@ async def health(request):
 # ЗАПУСК
 # =========================
 
+
 async def main():
 
     await init_db()
@@ -837,12 +838,12 @@ async def main():
     )
 
     bot_app.add_handler(
-    CommandHandler("admin", admin)
-)
+        CommandHandler("admin", admin)
+    )
 
-bot_app.add_handler(
-    CommandHandler("addstars", addstars)
-)
+    bot_app.add_handler(
+        CommandHandler("addstars", addstars)
+    )
 
     bot_app.add_handler(
         CallbackQueryHandler(buttons)
@@ -850,6 +851,7 @@ bot_app.add_handler(
 
     await bot_app.initialize()
     await bot_app.start()
+
 
     app = web.Application()
 

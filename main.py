@@ -973,14 +973,13 @@ async def main():
 
     app.router.add_get("/", health)
 
-    app.router.add_get("/api/me", api_me)
+app.router.add_get("/api/me", api_me)
 app.router.add_options("/api/me", api_me)
 
 app.router.add_post("/api/withdraw", api_withdraw)
 app.router.add_options("/api/withdraw", api_withdraw)
 
 app.router.add_post("/telegram-webhook", webhook)
-
     app.router.add_post(
         "/telegram-webhook",
         webhook

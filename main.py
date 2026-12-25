@@ -461,21 +461,19 @@ async def buttons(update, context):
 # АДМИН-ПАНЕЛЬ
 # =========================
 
+
 async def admin(update, context):
 
     if update.effective_user.id != ADMIN_ID:
         return
 
     async with db.acquire() as c:
-
         users = await c.fetchval("""
-            SELECT COUNT(*)
-            FROM users
+            SELECT COUNT(*) FROM users
         """)
 
         pending = await c.fetchval("""
-            SELECT COUNT(*)
-            FROM withdrawals
+            SELECT COUNT(*) FROM withdrawals
             WHERE status = 'pending'
         """)
 
@@ -484,12 +482,42 @@ async def admin(update, context):
             FROM users
         """)
 
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                "📊 Статистика",
+                callback_data="admin_stats"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "👥 Пользователи",
+                callback_data="admin_users"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "⭐ Начислить звёзды",
+                callback_data="admin_add"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "💸 Заявки на вывод",
+                callback_data="admin_withdrawals"
+            )
+        ]
+    ]
+
     await update.message.reply_text(
         "⭐ STAR REFERRAL — ADMIN\n\n"
         f"Пользователей: {users}\n"
         f"Ожидают выплаты: {pending}\n"
-        f"Общий баланс: {balance} ⭐"
+        f"Общий баланс: {balance} ⭐\n\n"
+        "Выбери действие:",
+        reply_markup=InlineKeyboardMarkup(keyboard)
     )
+
 
 
 # =========================

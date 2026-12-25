@@ -421,80 +421,31 @@ async def show_menu(update, context):
     if not subscribed:
 
         keyboard = InlineKeyboardMarkup([
-            [
-                InlineKeyboardButton(
-                    "📢 Подписаться",
-                    url=CHANNEL_URL,
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "🔄 Проверить подписку",
-                    callback_data="check",
-                )
-            ],
-        ])
-
-        await send_or_edit(
-            update,
-            "⭐ STAR REFERRAL\n\n"
-            "Чтобы пользоваться ботом, подпишись на канал.",
-            keyboard,
+    [
+        InlineKeyboardButton(
+            "👥 Пригласить друзей",
+            callback_data="invite",
         )
-
-        return
-
-    await confirm_referral(user.id)
-
-    async with db.acquire() as conn:
-
-        row = await conn.fetchrow("""
-            SELECT balance
-            FROM users
-            WHERE user_id = $1
-        """, user.id)
-
-        friends = await conn.fetchval("""
-            SELECT COUNT(*)
-            FROM referral_rewards
-            WHERE inviter_id = $1
-        """, user.id)
-
-    balance = row["balance"] if row else 0
-
-    keyboard = InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton(
-                "👥 Пригласить друзей",
-                callback_data="invite",
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "💸 Вывести звёзды",
-                callback_data="withdraw",
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "🔄 Обновить",
-                callback_data="refresh",
-            )
-        ],
-    ])
-
-    await send_or_edit(
-        update,
-        "⭐ STAR REFERRAL\n\n"
-        f"💰 Баланс: {balance} ⭐\n"
-        f"👥 Подтверждённых друзей: {friends}\n"
-        f"🎁 Награда за друга: {REWARD} ⭐\n"
-        f"💸 Минимальный вывод: {MIN_WITHDRAW} ⭐\n\n"
-        "Приглашай друзей и получай звёзды!",
-        keyboard,
-    )
-
-
+    ],
+    [
+        InlineKeyboardButton(
+            "🎯 Задания",
+            callback_data="tasks",
+        )
+    ],
+    [
+        InlineKeyboardButton(
+            "💸 Вывести звёзды",
+            callback_data="withdraw",
+        )
+    ],
+    [
+        InlineKeyboardButton(
+            "🔄 Обновить",
+            callback_data="refresh",
+        )
+    ],
+])
 # =====================================================
 # START
 # =====================================================

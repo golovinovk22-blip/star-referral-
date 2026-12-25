@@ -300,6 +300,110 @@ async def buttons(update, context):
 
     user_id = query.from_user.id
     action = query.data
+    
+    # АДМИН-ПАНЕЛЬ
+    if action.startswith("admin_"):
+
+        if user_id != ADMIN_ID:
+            await query.message.reply_text("Нет доступа.")
+            return
+
+        # СТАТИСТИКА
+        if action == "admin_stats":
+            async with db.acquire() as c:
+                users = await c.fetchval(
+                    "SELECT COUNT(*) FROM users"
+                )
+                pending = await c.fetchval(
+                    "SELECT COUNT(*) FROM withdrawals WHERE status = 'pending'"
+                )
+                balance = await c.fetchval(
+                    "SELECT COALESCE(SUM(balance), 0) FROM users"
+                )
+
+            await query.message.reply_text(
+                "📊 СТАТИСТИКА\n\n"
+                f"Пользователей: {users}\n"
+                f"Ожидают выплаты: {pending}\n"
+                f"Общий баланс: {balance} ⭐"
+            )
+            return
+
+        # ПОСЛЕДНИЕ ПОЛЬЗОВАТЕЛИ
+        if action == "admin_users":
+            async with db.acquire() as c:
+                rows = await c.fetch("""
+                    SELECT user_id, username, balance
+                    FROM users
+                    ORDER BY created_at DESC
+                    LIMIT 10
+                """)
+
+            result = "👥 ПОСЛЕДНИЕ ПОЛЬЗОВАТЕЛИ\n\n"
+
+            for row in rows:
+                name = row["username"] or "Без username"
+                result += (
+                    f"ID: {row['user_id']}\n"
+                    f"Имя: @{name}\n"
+                    f"Баланс: {row['balance']} ⭐\n\n"
+                )
+
+            await query.message.reply_text(
+                result if rows else "Пользователей пока нет."
+            )
+            return
+
+        # НАЧИСЛЕНИЕ ЗВЁЗД
+        if action == "admin_add":
+            await query.message.reply_text(
+                "⭐ Для начисления используй команду:\n"
+                "/addstars ID СУММА\n\n"
+                "Например:\n"
+                "/addstars 123456789 10"
+            )
+            return
+
+        # ЗАЯВКИ НА ВЫВОД
+        if action == "admin_withdrawals":
+            async with db.acquire() as c:
+                rows = await c.fetch("""
+                    SELECT id, user_id, amount
+                    FROM withdrawals
+                    WHERE status = 'pending'
+                    ORDER BY created_at ASC
+                    LIMIT 10
+                """)
+
+            if not rows:
+                await query.message.reply_text(
+                    "💸 Ожидающих заявок нет."
+                )
+                return
+
+            for row in rows:
+                req_id = row["id"]
+
+                keyboard = [[
+                    InlineKeyboardButton(
+                        "✅ Выплачено",
+                        callback_data=f"paid_{req_id}"
+                    ),
+                    InlineKeyboardButton(
+                        "❌ Отклонить",
+                        callback_data=f"reject_{req_id}"
+                    )
+                ]]
+
+                await query.message.reply_text(
+                    f"Заявка №{req_id}\n"
+                    f"Пользователь: {row['user_id']}\n"
+                    f"Сумма: {row['amount']} ⭐",
+                    reply_markup=InlineKeyboardMarkup(keyboard)
+                )
+
+            return
+
 
     if action in ("check", "refresh"):
         await show_menu(update, context)

@@ -57,8 +57,10 @@ db = None
 # БАЗА ДАННЫХ
 # =========================
 
-async def init_db():
+async def async def init_db():
     global db
+
+    log.info("Connecting to database...")
 
     db = await asyncpg.create_pool(
         DATABASE_URL,
@@ -86,7 +88,23 @@ async def init_db():
             );
         """)
 
-    log.info("Database connected")
+        database_name = await c.fetchval(
+            "SELECT current_database()"
+        )
+
+        tables = await c.fetch("""
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_schema = 'public'
+            ORDER BY table_name
+        """)
+
+    log.info("Database connected successfully")
+    log.info("Database name: %s", database_name)
+    log.info(
+        "Public tables: %s",
+        [row["table_name"] for row in tables]
+    )
 
 
 # =========================
